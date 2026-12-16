@@ -44,10 +44,10 @@ public class ViewPrpKBArticlesDisplayContextTest {
 		MockHttpServletRequest mockHttpServletRequest =
 			new MockHttpServletRequest();
 
+		ThemeDisplay themeDisplay = new ThemeDisplay();
+
 		PermissionChecker permissionChecker = Mockito.mock(
 			PermissionChecker.class);
-
-		ThemeDisplay themeDisplay = new ThemeDisplay();
 
 		themeDisplay.setPermissionChecker(permissionChecker);
 
