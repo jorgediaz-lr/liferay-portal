@@ -16,6 +16,7 @@ import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.model.BaseModel;
 import com.liferay.portal.kernel.model.GroupedModel;
 import com.liferay.portal.kernel.model.Organization;
+import com.liferay.portal.kernel.model.ShardedModel;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.search.Document;
 import com.liferay.portal.kernel.search.DocumentContributor;
@@ -52,6 +53,21 @@ public class AssetTagDocumentContributor
 
 		if ((serviceContext != null) && serviceContext.isStrictAdd()) {
 			return;
+		}
+
+		if (Boolean.getBoolean("company.creation.improvement.7") &&
+			(baseModel instanceof ShardedModel)) {
+
+			ShardedModel shardedModel = (ShardedModel)baseModel;
+
+			// The answer is in the cache after the first document
+
+			int count = _assetTagLocalService.getCompanyTagsCount(
+				shardedModel.getCompanyId());
+
+			if (count == 0) {
+				return;
+			}
 		}
 
 		String className = document.get(Field.ENTRY_CLASS_NAME);
