@@ -36,6 +36,7 @@ import java.sql.Statement;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,34 +53,8 @@ public class CompanyCountriesUtil {
 		throws Exception {
 
 		try {
-			ServiceContext serviceContext = new ServiceContext();
-
-			serviceContext.setCompanyId(company.getCompanyId());
-
-			User guestUser = company.getGuestUser();
-
-			serviceContext.setUserId(guestUser.getUserId());
-
-			Country country = countryLocalService.addCountry(
-				null, countryJSONObject.getString("a2"),
-				countryJSONObject.getString("a3"), true, true,
-				countryJSONObject.getString("idd"),
-				countryJSONObject.getString("name"),
-				countryJSONObject.getString("number"), 0, true, false,
-				countryJSONObject.getBoolean("zipRequired"), serviceContext);
-
-			Map<String, String> titleMap = new HashMap<>();
-
-			for (Locale locale :
-					LanguageUtil.getCompanyAvailableLocales(
-						company.getCompanyId())) {
-
-				titleMap.put(
-					LanguageUtil.getLanguageId(locale),
-					country.getName(locale));
-			}
-
-			countryLocalService.updateCountryLocalizations(country, titleMap);
+			Country country = _addCountry(
+				company, countryJSONObject, countryLocalService);
 
 			processCountryRegions(country, connection, counterLocalService);
 		}
@@ -132,18 +107,33 @@ public class CompanyCountriesUtil {
 		JSONArray countriesJSONArray = getJSONArray(
 			"com/liferay/address/dependencies/countries.json");
 
+		boolean addRegionsTogether = Boolean.getBoolean(
+			"company.creation.improvement.3");
+
+		List<Country> countries = new ArrayList<>();
+
 		for (int i = 0; i < countriesJSONArray.length(); i++) {
 			JSONObject countryJSONObject = countriesJSONArray.getJSONObject(i);
 
 			try {
-				addCountry(
-					company, counterLocalService, countryJSONObject,
-					countryLocalService, connection);
+				if (addRegionsTogether) {
+					countries.add(
+						_addCountry(
+							company, countryJSONObject, countryLocalService));
+				}
+				else {
+					addCountry(
+						company, counterLocalService, countryJSONObject,
+						countryLocalService, connection);
+				}
 			}
 			catch (Exception exception) {
 				_log.error(exception);
 			}
 		}
+
+		_addRegions(
+			company.getCompanyId(), connection, counterLocalService, countries);
 	}
 
 	public static void processCountryRegions(
@@ -279,6 +269,42 @@ public class CompanyCountriesUtil {
 			"regionLocalizationId", "RegionLocalization");
 	}
 
+	private static Country _addCountry(
+			Company company, JSONObject countryJSONObject,
+			CountryLocalService countryLocalService)
+		throws Exception {
+
+		ServiceContext serviceContext = new ServiceContext();
+
+		serviceContext.setCompanyId(company.getCompanyId());
+
+		User guestUser = company.getGuestUser();
+
+		serviceContext.setUserId(guestUser.getUserId());
+
+		Country country = countryLocalService.addCountry(
+			null, countryJSONObject.getString("a2"),
+			countryJSONObject.getString("a3"), true, true,
+			countryJSONObject.getString("idd"),
+			countryJSONObject.getString("name"),
+			countryJSONObject.getString("number"), 0, true, false,
+			countryJSONObject.getBoolean("zipRequired"), serviceContext);
+
+		Map<String, String> titleMap = new HashMap<>();
+
+		for (Locale locale :
+				LanguageUtil.getCompanyAvailableLocales(
+					company.getCompanyId())) {
+
+			titleMap.put(
+				LanguageUtil.getLanguageId(locale), country.getName(locale));
+		}
+
+		countryLocalService.updateCountryLocalizations(country, titleMap);
+
+		return country;
+	}
+
 	private static void _addRegionBatch(
 			PreparedStatement preparedStatement, long companyId, long countryId,
 			String externalReferenceCode, String name, String regionCode,
@@ -313,6 +339,145 @@ public class CompanyCountriesUtil {
 		preparedStatement.setString(5, title);
 
 		preparedStatement.addBatch();
+	}
+
+	private static void _addRegions(
+		long companyId, Connection connection,
+		CounterLocalService counterLocalService, List<Country> countries) {
+
+		List<RegionData> regionDataList = new ArrayList<>();
+
+		int regionLocalizationsCount = 0;
+
+		for (Country country : countries) {
+
+			// A country with a wrong file must not prevent the regions of the
+			// other countries from being added
+
+			try {
+				for (RegionData regionData :
+						_getRegionDataList(companyId, country)) {
+
+					regionDataList.add(regionData);
+
+					regionLocalizationsCount += regionData._titleMap.size();
+				}
+			}
+			catch (Exception exception) {
+				_log.error(
+					"Unable to get the regions of country " + country.getA2(),
+					exception);
+			}
+		}
+
+		if (regionDataList.isEmpty()) {
+			return;
+		}
+
+		try (PreparedStatement regionPreparedStatement =
+				AutoBatchPreparedStatementUtil.autoBatch(
+					connection,
+					StringBundler.concat(
+						"insert into Region (mvccVersion, ctCollectionId, ",
+						"uuid_, externalReferenceCode, regionId, companyId, ",
+						"userId, createDate, modifiedDate, countryId, ",
+						"active_, name, position, regionCode)",
+						"values (0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"));
+			PreparedStatement regionLocalizationPreparedStatement =
+				AutoBatchPreparedStatementUtil.autoBatch(
+					connection,
+					StringBundler.concat(
+						"insert into RegionLocalization (mvccVersion, ",
+						"ctCollectionId, regionLocalizationId, companyId, ",
+						"regionId, languageId, title) values (0, 0, ?, ?, ?, ",
+						"?, ?)"))) {
+
+			long regionId =
+				counterLocalService.increment(
+					Region.class.getName(), regionDataList.size()) -
+						regionDataList.size();
+			long regionLocalizationId =
+				counterLocalService.increment(
+					RegionLocalization.class.getName(),
+					regionLocalizationsCount) - regionLocalizationsCount;
+
+			for (RegionData regionData : regionDataList) {
+				Country country = regionData._country;
+
+				regionId++;
+
+				_addRegionBatch(
+					regionPreparedStatement, companyId, country.getCountryId(),
+					country.getA2() + "_" + regionData._regionCode,
+					regionData._name, regionData._regionCode, regionId,
+					country.getUserId());
+
+				for (Map.Entry<String, String> entry :
+						regionData._titleMap.entrySet()) {
+
+					regionLocalizationId++;
+
+					_addRegionLocalizationBatch(
+						regionLocalizationPreparedStatement, companyId,
+						entry.getKey(), regionId, regionLocalizationId,
+						entry.getValue());
+				}
+			}
+
+			regionPreparedStatement.executeBatch();
+
+			regionLocalizationPreparedStatement.executeBatch();
+		}
+		catch (Exception exception) {
+			_log.error(
+				"Unable to add the regions of company " + companyId, exception);
+		}
+	}
+
+	private static List<RegionData> _getRegionDataList(
+			long companyId, Country country)
+		throws Exception {
+
+		List<RegionData> regionDataList = new ArrayList<>();
+
+		JSONArray regionsJSONArray = getJSONArray(
+			"com/liferay/address/dependencies/regions/" + country.getA2() +
+				".json");
+
+		if (regionsJSONArray == null) {
+			return regionDataList;
+		}
+
+		for (int i = 0; i < regionsJSONArray.length(); i++) {
+			JSONObject regionJSONObject = regionsJSONArray.getJSONObject(i);
+
+			String name = regionJSONObject.getString("name");
+
+			Map<String, String> titleMap = new LinkedHashMap<>();
+
+			JSONObject localizationsJSONObject = regionJSONObject.getJSONObject(
+				"localizations");
+
+			if (localizationsJSONObject == null) {
+				for (Locale locale :
+						LanguageUtil.getCompanyAvailableLocales(companyId)) {
+
+					titleMap.put(LanguageUtil.getLanguageId(locale), name);
+				}
+			}
+			else {
+				for (String key : localizationsJSONObject.keySet()) {
+					titleMap.put(key, localizationsJSONObject.getString(key));
+				}
+			}
+
+			regionDataList.add(
+				new RegionData(
+					country, name, regionJSONObject.getString("regionCode"),
+					titleMap));
+		}
+
+		return regionDataList;
 	}
 
 	private static void _updateCounter(
@@ -355,6 +520,25 @@ public class CompanyCountriesUtil {
 
 	private static final Log _log = LogFactoryUtil.getLog(
 		CompanyCountriesUtil.class);
+
+	private static class RegionData {
+
+		private RegionData(
+			Country country, String name, String regionCode,
+			Map<String, String> titleMap) {
+
+			_country = country;
+			_name = name;
+			_regionCode = regionCode;
+			_titleMap = titleMap;
+		}
+
+		private final Country _country;
+		private final String _name;
+		private final String _regionCode;
+		private final Map<String, String> _titleMap;
+
+	}
 
 	private static class RegionLocalizationData {
 
