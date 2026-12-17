@@ -14,7 +14,9 @@ import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.ext.RuntimeDelegate;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 import java.util.ArrayList;
 import java.util.Dictionary;
@@ -34,10 +36,13 @@ import org.apache.cxf.jaxrs.impl.RuntimeDelegateImpl;
 
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.jaxrs.runtime.JaxrsServiceRuntime;
 import org.osgi.service.jaxrs.whiteboard.JaxrsWhiteboardConstants;
+import org.osgi.util.tracker.ServiceTracker;
 
 /**
  * @author Shuyang Zhou
@@ -80,8 +85,16 @@ public class JAXRSWhiteboard implements SafeCloseable {
 				(Registry<CxfJaxrsServiceRegistrator>)
 					_applicationRegistryField.get(whiteboard);
 
+			_cxfExtensionServiceTracker = new ServiceTracker<>(
+				bundleContext,
+				FrameworkUtil.createFilter(_CXF_EXTENSION_FILTER), null);
+
+			_cxfExtensionServiceTracker.open();
+
 			_jaxrsServiceTracker.open(
-				_runPipeline(bundleContext, _applicationsMethod, whiteboard),
+				_runPipeline(
+					_getBundleContext(bundleContext), _applicationsMethod,
+					whiteboard),
 				JAXRSExtensionPublisherFactory.create(
 					ariesJaxrsServiceRuntime, bundleContext, _registry,
 					serviceReference),
@@ -90,9 +103,10 @@ public class JAXRSWhiteboard implements SafeCloseable {
 					ariesJaxrsServiceRuntime, bundleContext, _registry,
 					serviceReference));
 		}
-		catch (ReflectiveOperationException reflectiveOperationException) {
-			throw ReflectionUtil.<RuntimeException>throwException(
-				reflectiveOperationException);
+		catch (InvalidSyntaxException | ReflectiveOperationException
+					exception) {
+
+			throw ReflectionUtil.<RuntimeException>throwException(exception);
 		}
 
 		_readyServiceRegistration = bundleContext.registerService(
@@ -111,6 +125,8 @@ public class JAXRSWhiteboard implements SafeCloseable {
 			osgiResult.close();
 		}
 
+		_cxfExtensionServiceTracker.close();
+
 		_defaultApplicationServiceRegistration.unregister();
 
 		_jaxrsServiceRuntimeServiceRegistration.unregister();
@@ -118,6 +134,42 @@ public class JAXRSWhiteboard implements SafeCloseable {
 		_registry.close();
 
 		RuntimeDelegate.setInstance(null);
+	}
+
+	/**
+	 * Returns the same bundle context, except that the initial search of CXF
+	 * extensions is answered from a service tracker that is already open. That
+	 * search has no class name, so OSGi has to check every registered service
+	 * each time that an application is started. The service listeners are still
+	 * added to the real bundle context, so an extension that is registered
+	 * later is still detected.
+	 */
+	private BundleContext _getBundleContext(BundleContext bundleContext) {
+		return (BundleContext)Proxy.newProxyInstance(
+			JAXRSWhiteboard.class.getClassLoader(),
+			new Class<?>[] {BundleContext.class},
+			(proxy, method, arguments) -> {
+				String methodName = method.getName();
+
+				if (methodName.equals("equals")) {
+					return proxy == arguments[0];
+				}
+
+				if (methodName.equals("getServiceReferences") &&
+					(arguments[0] == null) &&
+					_CXF_EXTENSION_FILTER.equals(arguments[1]) &&
+					Boolean.getBoolean("company.creation.improvement.8")) {
+
+					return _cxfExtensionServiceTracker.getServiceReferences();
+				}
+
+				try {
+					return method.invoke(bundleContext, arguments);
+				}
+				catch (InvocationTargetException invocationTargetException) {
+					throw invocationTargetException.getCause();
+				}
+			});
 	}
 
 	private Dictionary<String, Object> _getDefaultApplicationProperties(
@@ -166,6 +218,8 @@ public class JAXRSWhiteboard implements SafeCloseable {
 		return functionReference.get();
 	}
 
+	private static final String _CXF_EXTENSION_FILTER = "(cxf.extension=true)";
+
 	private static final Field _applicationRegistryField;
 	private static final Method _applicationsMethod;
 	private static final Field _bundleContextField;
@@ -190,6 +244,7 @@ public class JAXRSWhiteboard implements SafeCloseable {
 		}
 	}
 
+	private final ServiceTracker<Object, Object> _cxfExtensionServiceTracker;
 	private final ServiceRegistration<Application>
 		_defaultApplicationServiceRegistration;
 	private final ServiceRegistration<JaxrsServiceRuntime>
