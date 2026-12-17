@@ -177,34 +177,31 @@ public class BlogsEntryServiceTest {
 	}
 
 	@Test
+	@TestInfo({"LPD-121288", "LPS-171026"})
 	public void testDeleteAttachmentFileEntryWithDeletePermission()
 		throws Exception {
-
-		FileEntry fileEntry = _addAttachmentFileEntry();
 
 		_addResourcePermission(
 			ActionKeys.ADD_ENTRY, BlogsConstants.RESOURCE_NAME);
 
-		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
-				_groupUser, _permissionChecker)) {
+		_testDeleteAttachmentFileEntryWithAddEntryPermission();
 
-			_blogsEntryService.deleteAttachmentFileEntry(
-				fileEntry.getFileEntryId());
-		}
+		BlogsEntry blogsEntry = _addEntry(_groupUser);
+
+		_deleteAttachmentFileEntry(
+			_addAttachmentFileEntry(
+				blogsEntry.getEntryId(), TestPropsValues.getUser()));
+
+		_addResourcePermission(ActionKeys.DELETE, _CLASS_NAME_BLOGS_ENTRY);
+
+		_deleteAttachmentFileEntry(_addAttachmentFileEntry());
 	}
 
 	@Test(expected = PrincipalException.MustHavePermission.class)
 	public void testDeleteAttachmentFileEntryWithoutDeletePermission()
 		throws Exception {
 
-		FileEntry fileEntry = _addAttachmentFileEntry();
-
-		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
-				_groupUser, _permissionChecker)) {
-
-			_blogsEntryService.deleteAttachmentFileEntry(
-				fileEntry.getFileEntryId());
-		}
+		_deleteAttachmentFileEntry(_addAttachmentFileEntry());
 	}
 
 	@Test
@@ -1294,9 +1291,15 @@ public class BlogsEntryServiceTest {
 	}
 
 	private FileEntry _addAttachmentFileEntry() throws Exception {
+		return _addAttachmentFileEntry(0, TestPropsValues.getUser());
+	}
+
+	private FileEntry _addAttachmentFileEntry(long entryId, User user)
+		throws Exception {
+
 		return _blogsEntryLocalService.addAttachmentFileEntry(
-			RandomTestUtil.randomString(), TestPropsValues.getUserId(),
-			_group.getGroupId(), 0, RandomTestUtil.randomString(),
+			RandomTestUtil.randomString(), user.getUserId(),
+			_group.getGroupId(), entryId, RandomTestUtil.randomString(),
 			ContentTypes.APPLICATION_OCTET_STREAM,
 			new UnsyncByteArrayInputStream(new byte[0]));
 	}
@@ -1400,6 +1403,17 @@ public class BlogsEntryServiceTest {
 		}
 	}
 
+	private void _deleteAttachmentFileEntry(FileEntry fileEntry)
+		throws Exception {
+
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				_groupUser, _permissionChecker)) {
+
+			_blogsEntryService.deleteAttachmentFileEntry(
+				fileEntry.getFileEntryId());
+		}
+	}
+
 	private void _removeOwnerResourcePermission(
 			String actionId, BlogsEntry entry)
 		throws Exception {
@@ -1443,6 +1457,27 @@ public class BlogsEntryServiceTest {
 				ResourceConstants.SCOPE_INDIVIDUAL, String.valueOf(primKey),
 				role.getRoleId(), ActionKeys.VIEW);
 		}
+	}
+
+	private void _testDeleteAttachmentFileEntryWithAddEntryPermission()
+		throws Exception {
+
+		_deleteAttachmentFileEntry(_addAttachmentFileEntry(0, _groupUser));
+
+		FileEntry fileEntry1 = _addAttachmentFileEntry();
+
+		Assert.assertThrows(
+			PrincipalException.MustHavePermission.class,
+			() -> _deleteAttachmentFileEntry(fileEntry1));
+
+		BlogsEntry blogsEntry = _addEntry();
+
+		FileEntry fileEntry2 = _addAttachmentFileEntry(
+			blogsEntry.getEntryId(), TestPropsValues.getUser());
+
+		Assert.assertThrows(
+			PrincipalException.MustHavePermission.class,
+			() -> _deleteAttachmentFileEntry(fileEntry2));
 	}
 
 	private void _testGetGroupEntriesWithViewPermissionAndDraftEntry()
