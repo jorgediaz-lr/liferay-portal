@@ -118,6 +118,7 @@ import com.liferay.portal.kernel.transaction.TransactionConfig;
 import com.liferay.portal.kernel.transaction.TransactionInvokerUtil;
 import com.liferay.portal.kernel.transaction.Transactional;
 import com.liferay.portal.kernel.util.ArrayUtil;
+import com.liferay.portal.kernel.util.FileUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.LocaleThreadLocal;
@@ -221,6 +222,8 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			String defaultAdminEmailAddress, String defaultAdminFirstName,
 			String defaultAdminMiddleName, String defaultAdminLastName)
 		throws PortalException {
+
+		_setImprovements();
 
 		// Company
 
@@ -2678,6 +2681,39 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 	}
 
 	private static final String _DEFAULT_VIRTUAL_HOST = "localhost";
+
+	/**
+	 * Only for the tests. The file contains the numbers of the improvements to
+	 * use, separated by commas. Without the file none is used, which is level 1.
+	 */
+	private void _setImprovements() {
+		List<String> improvements = new ArrayList<>();
+
+		File file = new File(
+			PropsUtil.get(PropsKeys.LIFERAY_HOME),
+			"company-creation-improvements.txt");
+
+		if (file.exists()) {
+			try {
+				for (String improvement :
+						StringUtil.split(FileUtil.read(file))) {
+
+					improvements.add(improvement.trim());
+				}
+			}
+			catch (IOException ioException) {
+				throw new SystemException(ioException);
+			}
+		}
+
+		for (int i = 1; i <= 9; i++) {
+			System.setProperty(
+				"company.creation.improvement." + i,
+				String.valueOf(improvements.contains(String.valueOf(i))));
+		}
+
+		_log.warn("Company creation improvements " + improvements);
+	}
 
 	private static final Log _log = LogFactoryUtil.getLog(
 		CompanyLocalServiceImpl.class);
