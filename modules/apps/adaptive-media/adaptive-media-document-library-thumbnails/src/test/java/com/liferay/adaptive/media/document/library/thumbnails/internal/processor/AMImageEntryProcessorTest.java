@@ -14,12 +14,19 @@ import com.liferay.adaptive.media.image.validator.AMImageValidator;
 import com.liferay.adaptive.media.processor.AMAsyncProcessor;
 import com.liferay.adaptive.media.processor.AMAsyncProcessorLocator;
 import com.liferay.document.library.kernel.model.DLFileVersion;
+import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.repository.model.FileVersion;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
+import com.liferay.portal.kernel.test.TestInfo;
+import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.PrefsProps;
 import com.liferay.portal.kernel.util.PrefsPropsUtil;
 import com.liferay.portal.test.rule.LiferayUnitTestRule;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 
 import java.util.Arrays;
@@ -46,7 +53,7 @@ public class AMImageEntryProcessorTest {
 		LiferayUnitTestRule.INSTANCE;
 
 	@Before
-	public void setUp() {
+	public void setUp() throws Exception {
 		_amImageEntryProcessor = new AMImageEntryProcessor();
 
 		Mockito.doReturn(
@@ -75,6 +82,14 @@ public class AMImageEntryProcessorTest {
 			_amSystemImagesConfiguration);
 		ReflectionTestUtil.setFieldValue(
 			PrefsPropsUtil.class, "_prefsProps", _prefsProps);
+
+		Mockito.when(
+			_fileVersion.getFileEntry()
+		).thenReturn(
+			_fileEntry
+		);
+
+		_mockDownloadPermission(true);
 	}
 
 	@Test
@@ -159,6 +174,31 @@ public class AMImageEntryProcessorTest {
 	}
 
 	@Test
+	@TestInfo("LPD-121103")
+	public void testGetPreviewAsStreamReturnsAnEmptyStreamWithoutDownloadPermission()
+		throws Exception {
+
+		Mockito.when(
+			_amImageFinder.getAdaptiveMedias(Mockito.any(Function.class))
+		).thenAnswer(
+			invocation -> Collections.emptyList()
+		);
+
+		Mockito.when(
+			_fileVersion.getContentStream(Mockito.anyBoolean())
+		).thenReturn(
+			new ByteArrayInputStream(RandomTestUtil.randomBytes())
+		);
+
+		_mockDownloadPermission(false);
+
+		InputStream inputStream = _amImageEntryProcessor.getPreviewAsStream(
+			_fileVersion);
+
+		Assert.assertEquals(-1, inputStream.read());
+	}
+
+	@Test
 	public void testGetPreviewAsStreamReturnsTheOriginalStreamWhenNoAMImageExists()
 		throws Exception {
 
@@ -222,6 +262,48 @@ public class AMImageEntryProcessorTest {
 		).triggerProcess(
 			Mockito.any(FileVersion.class), Mockito.anyString()
 		);
+	}
+
+	@Test
+	@TestInfo("LPD-121103")
+	public void testGetPreviewAsStreamWithSVGWithoutDownloadPermission()
+		throws Exception {
+
+		Mockito.when(
+			_adaptiveMedia.getInputStream()
+		).thenReturn(
+			new ByteArrayInputStream(RandomTestUtil.randomBytes())
+		);
+
+		Mockito.when(
+			_amImageFinder.getAdaptiveMedias(Mockito.any(Function.class))
+		).thenAnswer(
+			invocation -> Collections.singletonList(_adaptiveMedia)
+		);
+
+		Mockito.when(
+			_fileVersion.getMimeType()
+		).thenReturn(
+			ContentTypes.IMAGE_SVG_XML
+		);
+
+		_mockDownloadPermission(false);
+
+		InputStream inputStream = _amImageEntryProcessor.getPreviewAsStream(
+			_fileVersion);
+
+		Assert.assertEquals(-1, inputStream.read());
+
+		Assert.assertEquals(
+			0, _amImageEntryProcessor.getPreviewFileSize(_fileVersion));
+
+		inputStream = _amImageEntryProcessor.getThumbnailAsStream(
+			_fileVersion, 0);
+
+		Assert.assertEquals(-1, inputStream.read());
+
+		Assert.assertEquals(
+			0, _amImageEntryProcessor.getThumbnailFileSize(_fileVersion, 0));
 	}
 
 	@Test
@@ -340,6 +422,29 @@ public class AMImageEntryProcessorTest {
 		Assert.assertEquals(
 			originalSize,
 			_amImageEntryProcessor.getPreviewFileSize(_fileVersion));
+	}
+
+	@Test
+	@TestInfo("LPD-121103")
+	public void testGetPreviewFileSizeReturnsZeroWithoutDownloadPermission()
+		throws Exception {
+
+		Mockito.when(
+			_amImageFinder.getAdaptiveMedias(Mockito.any(Function.class))
+		).thenAnswer(
+			invocation -> Collections.emptyList()
+		);
+
+		_mockDownloadPermission(false);
+
+		Mockito.when(
+			_fileVersion.getSize()
+		).thenReturn(
+			RandomTestUtil.randomLong()
+		);
+
+		Assert.assertEquals(
+			0, _amImageEntryProcessor.getPreviewFileSize(_fileVersion));
 	}
 
 	@Test
@@ -697,6 +802,18 @@ public class AMImageEntryProcessorTest {
 		);
 	}
 
+	private void _mockDownloadPermission(boolean downloadPermission)
+		throws Exception {
+
+		Mockito.when(
+			_fileEntry.containsPermission(
+				Mockito.nullable(PermissionChecker.class),
+				Mockito.eq(ActionKeys.DOWNLOAD))
+		).thenReturn(
+			downloadPermission
+		);
+	}
+
 	private void _testCleanUpWhenFileVersionIsExternal() throws Exception {
 		FileVersion fileVersion = Mockito.mock(FileVersion.class);
 
@@ -744,6 +861,7 @@ public class AMImageEntryProcessorTest {
 		AMImageValidator.class);
 	private final AMSystemImagesConfiguration _amSystemImagesConfiguration =
 		Mockito.mock(AMSystemImagesConfiguration.class);
+	private final FileEntry _fileEntry = Mockito.mock(FileEntry.class);
 	private final FileVersion _fileVersion = Mockito.mock(FileVersion.class);
 	private final PrefsProps _prefsProps = Mockito.mock(PrefsProps.class);
 
