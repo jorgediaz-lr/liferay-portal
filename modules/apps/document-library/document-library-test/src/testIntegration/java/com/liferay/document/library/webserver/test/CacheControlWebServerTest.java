@@ -8,17 +8,23 @@ package com.liferay.document.library.webserver.test;
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.change.tracking.model.CTCollection;
 import com.liferay.change.tracking.service.CTCollectionLocalService;
+import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
 import com.liferay.document.library.test.util.BaseWebServerTestCase;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
+import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.portlet.constants.FriendlyURLResolverConstants;
 import com.liferay.portal.kernel.repository.model.FileEntry;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.servlet.HttpHeaders;
 import com.liferay.portal.kernel.servlet.HttpMethods;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.test.util.RoleTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.util.ContentTypes;
@@ -48,10 +54,12 @@ public class CacheControlWebServerTest extends BaseWebServerTestCase {
 		new LiferayIntegrationTestRule();
 
 	@Test
+	@TestInfo("LPD-121289")
 	public void testDownload() throws Exception {
 		String urlTitle = RandomTestUtil.randomString();
 
-		_addFileEntry(RandomTestUtil.randomString(), urlTitle);
+		FileEntry fileEntry = _addFileEntry(
+			RandomTestUtil.randomString(), urlTitle);
 
 		MockHttpServletResponse mockHttpServletResponse = service(
 			HttpMethods.GET, _getFileEntryFriendlyURL(urlTitle),
@@ -63,6 +71,20 @@ public class CacheControlWebServerTest extends BaseWebServerTestCase {
 
 		Assert.assertEquals(
 			"must-revalidate, max-age=600",
+			mockHttpServletResponse.getHeader(HttpHeaders.CACHE_CONTROL));
+
+		RoleTestUtil.removeResourcePermission(
+			RoleConstants.GUEST, DLFileEntry.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(fileEntry.getFileEntryId()), ActionKeys.DOWNLOAD);
+
+		mockHttpServletResponse = service(
+			HttpMethods.GET, _getFileEntryFriendlyURL(urlTitle),
+			Collections.emptyMap(), Collections.emptyMap(),
+			TestPropsValues.getUser(), null);
+
+		Assert.assertEquals(
+			HttpHeaders.CACHE_CONTROL_PRIVATE_VALUE,
 			mockHttpServletResponse.getHeader(HttpHeaders.CACHE_CONTROL));
 	}
 
