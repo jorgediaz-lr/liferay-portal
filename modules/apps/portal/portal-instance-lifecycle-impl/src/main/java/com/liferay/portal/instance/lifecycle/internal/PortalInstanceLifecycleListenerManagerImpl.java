@@ -19,8 +19,10 @@ import com.liferay.portal.kernel.cluster.Clusterable;
 import com.liferay.portal.kernel.instance.lifecycle.PortalInstanceLifecycleManager;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.mass.delete.MassDeleteCacheThreadLocal;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.module.framework.service.IdentifiableOSGiService;
+import com.liferay.portal.kernel.search.SearchContext;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.transaction.Propagation;
@@ -92,10 +94,35 @@ public class PortalInstanceLifecycleListenerManagerImpl
 	public void registerCompany(Company company) {
 		_companies.add(company);
 
-		for (PortalInstanceLifecycleListener portalInstanceLifecycleListener :
-				_serviceTrackerList) {
+		if (!Boolean.getBoolean("company.creation.improvement.1")) {
+			for (PortalInstanceLifecycleListener
+					portalInstanceLifecycleListener : _serviceTrackerList) {
 
-			registerCompany(portalInstanceLifecycleListener, company);
+				registerCompany(portalInstanceLifecycleListener, company);
+			}
+
+			return;
+		}
+
+		// Mass delete mode keeps the indexing in the current thread, which can
+		// see the uncommitted data. The inner batch mode indexes the pending
+		// documents when it is closed, before the transaction is committed. The
+		// outer one is still open at that point, so those documents are sent in
+		// groups.
+
+		try (SafeCloseable safeCloseable1 =
+				MassDeleteCacheThreadLocal.openMassDeleteMode();
+			SafeCloseable safeCloseable2 = SearchContext.openBatchMode(false);
+			SafeCloseable safeCloseable3 = SearchContext.openBatchMode()) {
+
+			for (PortalInstanceLifecycleListener
+					portalInstanceLifecycleListener : _serviceTrackerList) {
+
+				registerCompany(portalInstanceLifecycleListener, company);
+			}
+		}
+		catch (Exception exception) {
+			_log.error("Unable to index portal instance " + company, exception);
 		}
 	}
 
