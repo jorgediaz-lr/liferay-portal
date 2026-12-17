@@ -109,9 +109,16 @@ public class CountryLocalServiceImpl extends CountryLocalServiceBaseImpl {
 
 		// Resources
 
+		ServiceContext resourceServiceContext = new ServiceContext();
+
+		resourceServiceContext.setAddGroupPermissions(false);
+		resourceServiceContext.setAddGuestPermissions(false);
+		resourceServiceContext.setStrictAdd(
+			Boolean.getBoolean("company.creation.improvement.9"));
+
 		_resourceLocalService.addResources(
 			user.getCompanyId(), 0, user.getUserId(), Country.class.getName(),
-			country.getCountryId(), false, false, false);
+			country.getCountryId(), false, resourceServiceContext);
 
 		return country;
 	}

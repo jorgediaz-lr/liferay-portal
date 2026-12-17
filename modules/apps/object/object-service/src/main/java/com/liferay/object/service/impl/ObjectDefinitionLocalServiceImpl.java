@@ -1415,10 +1415,18 @@ public class ObjectDefinitionLocalServiceImpl
 
 		objectDefinition = objectDefinitionPersistence.update(objectDefinition);
 
+		ServiceContext resourceServiceContext = new ServiceContext();
+
+		resourceServiceContext.setAddGroupPermissions(true);
+		resourceServiceContext.setAddGuestPermissions(true);
+		resourceServiceContext.setStrictAdd(
+			Boolean.getBoolean("company.creation.improvement.9"));
+
 		_resourceLocalService.addResources(
 			objectDefinition.getCompanyId(), 0, objectDefinition.getUserId(),
 			ObjectDefinition.class.getName(),
-			objectDefinition.getObjectDefinitionId(), false, true, true);
+			objectDefinition.getObjectDefinitionId(), false,
+			resourceServiceContext);
 
 		_objectFolderItemLocalService.addObjectFolderItem(
 			userId, objectDefinition.getObjectDefinitionId(),
@@ -1562,10 +1570,18 @@ public class ObjectDefinitionLocalServiceImpl
 
 		objectDefinition = _update(objectDefinition);
 
+		ServiceContext resourceServiceContext = new ServiceContext();
+
+		resourceServiceContext.setAddGroupPermissions(true);
+		resourceServiceContext.setAddGuestPermissions(true);
+		resourceServiceContext.setStrictAdd(
+			Boolean.getBoolean("company.creation.improvement.9"));
+
 		_resourceLocalService.addResources(
 			objectDefinition.getCompanyId(), 0, objectDefinition.getUserId(),
 			ObjectDefinition.class.getName(),
-			objectDefinition.getObjectDefinitionId(), false, true, true);
+			objectDefinition.getObjectDefinitionId(), false,
+			resourceServiceContext);
 
 		if (objectDefinition.isModifiable() ||
 			!objectDefinition.isUnmodifiableSystemObject()) {

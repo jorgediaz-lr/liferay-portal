@@ -467,10 +467,17 @@ public class LayoutLocalServiceImpl extends LayoutLocalServiceBaseImpl {
 			addGuestPermissions = true;
 		}
 
+		ServiceContext resourceServiceContext = new ServiceContext();
+
+		resourceServiceContext.setAddGroupPermissions(addGroupPermissions);
+		resourceServiceContext.setAddGuestPermissions(addGuestPermissions);
+		resourceServiceContext.setStrictAdd(
+			Boolean.getBoolean("company.creation.improvement.9"));
+
 		_resourceLocalService.addResources(
 			user.getCompanyId(), groupId, user.getUserId(),
 			Layout.class.getName(), layout.getPlid(), false,
-			addGroupPermissions, addGuestPermissions);
+			resourceServiceContext);
 
 		if (Objects.equals(layout.getType(), LayoutConstants.TYPE_CONTENT)) {
 			PortalDefaultPermissionsUtil.setModelDefaultPermissions(
