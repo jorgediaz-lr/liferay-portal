@@ -1087,7 +1087,15 @@ public class ObjectDefinitionDeployerImpl implements ObjectDefinitionDeployer {
 			restContextPath);
 
 		if (companyIds != null) {
-			companyIds.remove(String.valueOf(companyId));
+			boolean removed = companyIds.remove(String.valueOf(companyId));
+
+			// Without a change there is no reason to publish the services again
+
+			if (!removed &&
+				Boolean.getBoolean("company.creation.improvement.5")) {
+
+				return;
+			}
 
 			if (!companyIds.isEmpty()) {
 				_updateServiceRegistrationProperties(
