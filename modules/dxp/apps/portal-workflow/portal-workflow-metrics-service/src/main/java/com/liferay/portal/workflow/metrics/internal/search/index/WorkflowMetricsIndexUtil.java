@@ -25,6 +25,7 @@ import com.liferay.portal.search.index.IndexNameBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
@@ -169,21 +170,40 @@ public class WorkflowMetricsIndexUtil {
 						})));
 		}
 
-		Exception firstException = null;
+		Throwable firstThrowable = null;
 
 		for (Future<Void> future : futures) {
 			try {
 				future.get();
 			}
-			catch (Exception exception) {
-				if (firstException == null) {
-					firstException = exception;
+			catch (ExecutionException executionException) {
+				if (firstThrowable == null) {
+					firstThrowable = executionException.getCause();
+				}
+			}
+			catch (InterruptedException interruptedException) {
+				Thread currentThread = Thread.currentThread();
+
+				currentThread.interrupt();
+
+				if (firstThrowable == null) {
+					firstThrowable = interruptedException;
 				}
 			}
 		}
 
-		if (firstException != null) {
-			throw new SystemException(firstException);
+		// Throw what the sequential loop would have thrown
+
+		if (firstThrowable instanceof Error) {
+			throw (Error)firstThrowable;
+		}
+
+		if (firstThrowable instanceof RuntimeException) {
+			throw (RuntimeException)firstThrowable;
+		}
+
+		if (firstThrowable != null) {
+			throw new SystemException(firstThrowable);
 		}
 	}
 
