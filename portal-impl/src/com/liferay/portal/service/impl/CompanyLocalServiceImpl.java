@@ -168,6 +168,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.osgi.framework.BundleContext;
@@ -253,6 +254,15 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 
 		String keyString = _generateKey(companyId);
 		boolean newDBPartitionAdded = DBPartitionUtil.addDBPartition(companyId);
+
+		if (newDBPartitionAdded &&
+			Boolean.getBoolean("company.creation.improvement.11")) {
+
+			// The partition exists, but the company is not in the instance pool
+			// until all its instance listeners have run
+
+			_addingDBPartitionCompanyIds.add(companyId);
+		}
 
 		Callable<Company> callable = () -> {
 			company.setWebId(webId);
@@ -365,6 +375,9 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			}
 
 			throw new PortalException(throwable);
+		}
+		finally {
+			_addingDBPartitionCompanyIds.remove(companyId);
 		}
 	}
 
@@ -901,6 +914,8 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 		// Company row, so neither liveness check applies to it
 
 		persistedCompanyIds.add(CompanyConstants.SYSTEM);
+
+		persistedCompanyIds.addAll(_addingDBPartitionCompanyIds);
 
 		for (long companyId : companyIds) {
 			if (PortalInstances.isCompanyInDeletionProcess(companyId)) {
@@ -2706,7 +2721,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			}
 		}
 
-		for (int i = 1; i <= 10; i++) {
+		for (int i = 1; i <= 11; i++) {
 			System.setProperty(
 				"company.creation.improvement." + i,
 				String.valueOf(improvements.contains(String.valueOf(i))));
@@ -2715,6 +2730,8 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 		_log.warn("Company creation improvements " + improvements);
 	}
 
+	private static final Set<Long> _addingDBPartitionCompanyIds =
+		ConcurrentHashMap.newKeySet();
 	private static final Log _log = LogFactoryUtil.getLog(
 		CompanyLocalServiceImpl.class);
 
