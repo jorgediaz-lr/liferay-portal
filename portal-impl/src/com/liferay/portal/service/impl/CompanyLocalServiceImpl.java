@@ -2706,7 +2706,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			}
 		}
 
-		for (int i = 1; i <= 9; i++) {
+		for (int i = 1; i <= 10; i++) {
 			System.setProperty(
 				"company.creation.improvement." + i,
 				String.valueOf(improvements.contains(String.valueOf(i))));
