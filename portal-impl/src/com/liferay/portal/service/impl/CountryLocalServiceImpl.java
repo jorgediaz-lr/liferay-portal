@@ -45,6 +45,7 @@ import com.liferay.portal.kernel.service.ResourceLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.persistence.UserPersistence;
 import com.liferay.portal.kernel.systemevent.SystemEvent;
+import com.liferay.portal.kernel.systemevent.SystemEventHierarchyEntryThreadLocal;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.OrderByComparator;
 import com.liferay.portal.kernel.util.Validator;
@@ -123,15 +124,25 @@ public class CountryLocalServiceImpl extends CountryLocalServiceBaseImpl {
 
 		Session session = countryPersistence.getCurrentSession();
 
-		for (Country country : countries) {
-			countryLocalService.deleteCountry(country);
+		// The company's system events are deleted with it, so skip the ones of
+		// its countries and regions
 
-			// Each deleted country and region adds a system event to the
-			// session, and every later query checks them all for changes
+		SystemEventHierarchyEntryThreadLocal.push(Country.class);
 
-			session.flush();
+		try {
+			for (Country country : countries) {
+				countryLocalService.deleteCountry(country);
 
-			session.clear();
+				// Each deleted country and region adds a system event to the
+				// session, and every later query checks them all for changes
+
+				session.flush();
+
+				session.clear();
+			}
+		}
+		finally {
+			SystemEventHierarchyEntryThreadLocal.pop(Country.class);
 		}
 	}
 
