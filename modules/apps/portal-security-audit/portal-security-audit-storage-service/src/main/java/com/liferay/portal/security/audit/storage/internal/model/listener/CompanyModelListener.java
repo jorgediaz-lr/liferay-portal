@@ -12,7 +12,10 @@ import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.model.BaseModelListener;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.ModelListener;
+import com.liferay.portal.kernel.transaction.Propagation;
 import com.liferay.portal.kernel.transaction.TransactionCallbackUtil;
+import com.liferay.portal.kernel.transaction.TransactionConfig;
+import com.liferay.portal.kernel.transaction.TransactionInvokerUtil;
 import com.liferay.portal.security.audit.storage.model.AuditEvent;
 import com.liferay.portal.security.audit.storage.model.AuditEventPseudonymField;
 import com.liferay.portal.security.audit.storage.service.AuditEventLocalService;
@@ -31,10 +34,22 @@ public class CompanyModelListener extends BaseModelListener<Company> {
 	public void onAfterRemove(Company company) throws ModelListenerException {
 		TransactionCallbackUtil.registerCommitCallback(
 			() -> {
-				_deleteAuditEventPseudonymFields(company);
-				_deleteAuditEvents(company);
+				try {
+					return TransactionInvokerUtil.invoke(
+						_transactionConfig,
+						() -> {
+							_deleteAuditEventPseudonymFields(company);
+							_deleteAuditEvents(company);
 
-				return null;
+							return null;
+						});
+				}
+				catch (Exception exception) {
+					throw exception;
+				}
+				catch (Throwable throwable) {
+					throw new Exception(throwable);
+				}
 			});
 	}
 
@@ -71,6 +86,10 @@ public class CompanyModelListener extends BaseModelListener<Company> {
 
 		actionableDynamicQuery.performActions();
 	}
+
+	private static final TransactionConfig _transactionConfig =
+		TransactionConfig.Factory.create(
+			Propagation.REQUIRED, new Class<?>[] {Exception.class});
 
 	@Reference
 	private AuditEventLocalService _auditEventLocalService;
