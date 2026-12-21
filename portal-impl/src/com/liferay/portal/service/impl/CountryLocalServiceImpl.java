@@ -130,6 +130,7 @@ public class CountryLocalServiceImpl extends CountryLocalServiceBaseImpl {
 			// session, and every later query checks them all for changes
 
 			session.flush();
+
 			session.clear();
 		}
 	}

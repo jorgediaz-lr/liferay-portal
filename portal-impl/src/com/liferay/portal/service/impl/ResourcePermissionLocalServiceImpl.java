@@ -1400,7 +1400,8 @@ public class ResourcePermissionLocalServiceImpl
 			_getResourcePermissionsPrefetch(companyId);
 
 		if ((resourcePermissionsPrefetch != null) &&
-			!resourcePermissionsPrefetch._hasResourcePermission(name, scope, roleId)) {
+			!resourcePermissionsPrefetch._hasResourcePermission(
+				name, scope, roleId)) {
 
 			return;
 		}
