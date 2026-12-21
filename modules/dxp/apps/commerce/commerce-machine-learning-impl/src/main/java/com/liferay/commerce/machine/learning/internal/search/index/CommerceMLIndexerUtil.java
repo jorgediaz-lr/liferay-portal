@@ -47,7 +47,6 @@ public class CommerceMLIndexerUtil {
 		// A thread of the pool must not wait for other threads of the pool
 
 		if (!SystemExecutorServiceUtil.isOnSystemExecutorServiceThread()) {
-
 			_createIndexesInParallel(
 				CommerceMLIndexer.values(),
 				commerceMLIndexer -> _createIndex(

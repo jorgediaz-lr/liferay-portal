@@ -78,7 +78,6 @@ public class WorkflowMetricsIndexUtil {
 		// A thread of the pool must not wait for other threads of the pool
 
 		if (!SystemExecutorServiceUtil.isOnSystemExecutorServiceThread()) {
-
 			_createIndexesInParallel(
 				WorkflowMetricsIndex.values(),
 				workflowMetricsIndex -> createIndex(
@@ -158,7 +157,9 @@ public class WorkflowMetricsIndexUtil {
 
 		List<Future<Void>> futures = new ArrayList<>();
 
-		for (WorkflowMetricsIndex workflowMetricsIndex : workflowMetricsIndexes) {
+		for (WorkflowMetricsIndex workflowMetricsIndex :
+				workflowMetricsIndexes) {
+
 			futures.add(
 				executorService.submit(
 					new CompanyInheritableThreadLocalCallable<Void>(

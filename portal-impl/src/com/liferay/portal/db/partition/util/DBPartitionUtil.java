@@ -1742,7 +1742,6 @@ public class DBPartitionUtil {
 				String partitionName = getPartitionName(companyId);
 
 				if (partitionName.equals(_partitionName)) {
-
 					return;
 				}
 

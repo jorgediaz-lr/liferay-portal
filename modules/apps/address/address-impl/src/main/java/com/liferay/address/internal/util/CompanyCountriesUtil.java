@@ -382,14 +382,16 @@ public class CompanyCountriesUtil {
 						"regionId, languageId, title) values (0, 0, ?, ?, ?, ",
 						"?, ?)"))) {
 
-			long regionId =
-				counterLocalService.increment(
-					Region.class.getName(), regionDataList.size()) -
-						regionDataList.size();
+			long lastRegionId = counterLocalService.increment(
+				Region.class.getName(), regionDataList.size());
+
+			long regionId = lastRegionId - regionDataList.size();
+
+			long lastRegionLocalizationId = counterLocalService.increment(
+				RegionLocalization.class.getName(), regionLocalizationsCount);
+
 			long regionLocalizationId =
-				counterLocalService.increment(
-					RegionLocalization.class.getName(),
-					regionLocalizationsCount) - regionLocalizationsCount;
+				lastRegionLocalizationId - regionLocalizationsCount;
 
 			for (RegionData regionData : regionDataList) {
 				Country country = regionData._country;

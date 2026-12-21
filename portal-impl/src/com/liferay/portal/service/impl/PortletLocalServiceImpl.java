@@ -79,6 +79,7 @@ import com.liferay.portal.kernel.service.permission.PortletPermissionUtil;
 import com.liferay.portal.kernel.service.persistence.LayoutPersistence;
 import com.liferay.portal.kernel.service.persistence.LayoutRevisionPersistence;
 import com.liferay.portal.kernel.service.persistence.PortletPreferencesPersistence;
+import com.liferay.portal.kernel.service.persistence.ResourcePermissionPersistence;
 import com.liferay.portal.kernel.service.persistence.RolePersistence;
 import com.liferay.portal.kernel.servlet.ServletContextClassLoaderPool;
 import com.liferay.portal.kernel.transaction.Transactional;
@@ -226,7 +227,6 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 		List<Portlet> portlets = getPortlets(companyId);
 
 		if (portletPersistence.countByCompanyId(companyId) > 0) {
-
 			_checkPortlets(portletCategory, portlets);
 
 			return;
@@ -238,7 +238,7 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 		dynamicQuery.add(RestrictionsFactoryUtil.eq("companyId", companyId));
 
 		List<ResourcePermission> resourcePermissions =
-			_resourcePermissionLocalService.dynamicQuery(dynamicQuery);
+			_resourcePermissionPersistence.findWithDynamicQuery(dynamicQuery);
 
 		_newCompanyId.set(companyId);
 
@@ -2822,6 +2822,17 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 		return updatePortlet(companyId, portletId, roles, active);
 	}
 
+	private void _checkPortlets(
+			PortletCategory portletCategory, List<Portlet> portlets)
+		throws PortalException {
+
+		for (Portlet portlet : portlets) {
+			_updatePortletCategory(portletCategory, portlet);
+
+			checkPortlet(portlet);
+		}
+	}
+
 	private void _deployRemotePortlet(long companyId, Portlet portlet)
 		throws PortalException {
 
@@ -2844,6 +2855,19 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 		_updatePortletCategory(portletCategory, companyPortlet);
 
 		checkPortlet(companyPortlet);
+	}
+
+	private Portlet _fetchPortlet(long companyId, String portletId) {
+		Long newCompanyId = _newCompanyId.get();
+
+		// The company had no portlets when the process started and each portlet
+		// is added once, so there is nothing to find
+
+		if ((newCompanyId != null) && (newCompanyId == companyId)) {
+			return null;
+		}
+
+		return portletPersistence.fetchByC_P(companyId, portletId);
 	}
 
 	private Configuration _getConfiguration(PortletApp portletApp) {
@@ -2936,30 +2960,6 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 	private static final PortletFriendlyURLMapperMatch _NULL_HOLDER =
 		new PortletFriendlyURLMapperMatch(null, null, -1);
 
-	private void _checkPortlets(
-			PortletCategory portletCategory, List<Portlet> portlets)
-		throws PortalException {
-
-		for (Portlet portlet : portlets) {
-			_updatePortletCategory(portletCategory, portlet);
-
-			checkPortlet(portlet);
-		}
-	}
-
-	private Portlet _fetchPortlet(long companyId, String portletId) {
-		Long newCompanyId = _newCompanyId.get();
-
-		// The company had no portlets when the process started and each portlet
-		// is added once, so there is nothing to find
-
-		if ((newCompanyId != null) && (newCompanyId == companyId)) {
-			return null;
-		}
-
-		return portletPersistence.fetchByC_P(companyId, portletId);
-	}
-
 	private static final Log _log = LogFactoryUtil.getLog(
 		PortletLocalServiceImpl.class);
 
@@ -3004,6 +3004,9 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 
 	@BeanReference(type = ResourcePermissionLocalService.class)
 	private ResourcePermissionLocalService _resourcePermissionLocalService;
+
+	@BeanReference(type = ResourcePermissionPersistence.class)
+	private ResourcePermissionPersistence _resourcePermissionPersistence;
 
 	@BeanReference(type = RolePersistence.class)
 	private RolePersistence _rolePersistence;

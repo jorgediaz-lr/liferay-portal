@@ -105,10 +105,9 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 			return;
 		}
 
-		Set<Long> referencedRegionIds = _referencedRegionIdsThreadLocal.get();
+		Set<Long> referencedRegionIds = _referencedRegionIds.get();
 
-		_referencedRegionIdsThreadLocal.set(
-			_getReferencedRegionIds(countryId));
+		_referencedRegionIds.set(_getReferencedRegionIds(countryId));
 
 		try {
 			for (Region region : regions) {
@@ -116,7 +115,7 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 			}
 		}
 		finally {
-			_referencedRegionIdsThreadLocal.set(referencedRegionIds);
+			_referencedRegionIds.set(referencedRegionIds);
 		}
 	}
 
@@ -136,7 +135,7 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 
 		regionPersistence.remove(region);
 
-		Set<Long> referencedRegionIds = _referencedRegionIdsThreadLocal.get();
+		Set<Long> referencedRegionIds = _referencedRegionIds.get();
 
 		if ((referencedRegionIds != null) &&
 			!referencedRegionIds.contains(region.getRegionId())) {
@@ -338,6 +337,39 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 			));
 	}
 
+	private Set<Long> _getReferencedRegionIds(long countryId) {
+		Set<Long> referencedRegionIds = new HashSet<>();
+
+		DSLQuery regionIdsDSLQuery = DSLQueryFactoryUtil.select(
+			RegionTable.INSTANCE.regionId
+		).from(
+			RegionTable.INSTANCE
+		).where(
+			RegionTable.INSTANCE.countryId.eq(countryId)
+		);
+
+		referencedRegionIds.addAll(
+			regionPersistence.<List<Long>>dslQuery(
+				DSLQueryFactoryUtil.selectDistinct(
+					AddressTable.INSTANCE.regionId
+				).from(
+					AddressTable.INSTANCE
+				).where(
+					AddressTable.INSTANCE.regionId.in(regionIdsDSLQuery)
+				)));
+		referencedRegionIds.addAll(
+			regionPersistence.<List<Long>>dslQuery(
+				DSLQueryFactoryUtil.selectDistinct(
+					OrganizationTable.INSTANCE.regionId
+				).from(
+					OrganizationTable.INSTANCE
+				).where(
+					OrganizationTable.INSTANCE.regionId.in(regionIdsDSLQuery)
+				)));
+
+		return referencedRegionIds;
+	}
+
 	private void _validate(
 			long regionId, long countryId, String name, String regionCode)
 		throws PortalException {
@@ -364,43 +396,9 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 		}
 	}
 
-	private Set<Long> _getReferencedRegionIds(long countryId) {
-		DSLQuery regionIdsDSLQuery = DSLQueryFactoryUtil.select(
-			RegionTable.INSTANCE.regionId
-		).from(
-			RegionTable.INSTANCE
-		).where(
-			RegionTable.INSTANCE.countryId.eq(countryId)
-		);
-
-		Set<Long> referencedRegionIds = new HashSet<>();
-
-		referencedRegionIds.addAll(
-			regionPersistence.<List<Long>>dslQuery(
-				DSLQueryFactoryUtil.selectDistinct(
-					AddressTable.INSTANCE.regionId
-				).from(
-					AddressTable.INSTANCE
-				).where(
-					AddressTable.INSTANCE.regionId.in(regionIdsDSLQuery)
-				)));
-		referencedRegionIds.addAll(
-			regionPersistence.<List<Long>>dslQuery(
-				DSLQueryFactoryUtil.selectDistinct(
-					OrganizationTable.INSTANCE.regionId
-				).from(
-					OrganizationTable.INSTANCE
-				).where(
-					OrganizationTable.INSTANCE.regionId.in(regionIdsDSLQuery)
-				)));
-
-		return referencedRegionIds;
-	}
-
-	private static final ThreadLocal<Set<Long>>
-		_referencedRegionIdsThreadLocal = new CentralizedThreadLocal<>(
-			RegionLocalServiceImpl.class.getName() +
-				"._referencedRegionIdsThreadLocal");
+	private static final ThreadLocal<Set<Long>> _referencedRegionIds =
+		new CentralizedThreadLocal<>(
+			RegionLocalServiceImpl.class.getName() + "._referencedRegionIds");
 
 	@BeanReference(type = AddressLocalService.class)
 	private AddressLocalService _addressLocalService;
