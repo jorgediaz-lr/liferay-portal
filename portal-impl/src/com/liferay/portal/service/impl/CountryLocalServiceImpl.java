@@ -16,6 +16,7 @@ import com.liferay.portal.kernel.bean.BeanReference;
 import com.liferay.portal.kernel.dao.orm.ActionableDynamicQuery;
 import com.liferay.portal.kernel.dao.orm.Property;
 import com.liferay.portal.kernel.dao.orm.PropertyFactoryUtil;
+import com.liferay.portal.kernel.dao.orm.Session;
 import com.liferay.portal.kernel.exception.CountryA2Exception;
 import com.liferay.portal.kernel.exception.CountryA3Exception;
 import com.liferay.portal.kernel.exception.CountryNameException;
@@ -120,8 +121,17 @@ public class CountryLocalServiceImpl extends CountryLocalServiceBaseImpl {
 	public void deleteCompanyCountries(long companyId) throws PortalException {
 		List<Country> countries = countryPersistence.findByCompanyId(companyId);
 
+		Session session = countryPersistence.getCurrentSession();
+
 		for (Country country : countries) {
 			countryLocalService.deleteCountry(country);
+
+			// Each deleted country and region adds a system event to the
+			// session, and every later query checks them all for changes
+
+			session.flush();
+
+			session.clear();
 		}
 	}
 
