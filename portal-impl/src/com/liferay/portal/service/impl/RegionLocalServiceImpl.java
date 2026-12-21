@@ -5,10 +5,12 @@
 
 package com.liferay.portal.service.impl;
 
+import com.liferay.petra.lang.CentralizedThreadLocal;
 import com.liferay.petra.sql.dsl.Column;
 import com.liferay.petra.sql.dsl.DSLFunctionFactoryUtil;
 import com.liferay.petra.sql.dsl.DSLQueryFactoryUtil;
 import com.liferay.petra.sql.dsl.expression.Predicate;
+import com.liferay.petra.sql.dsl.query.DSLQuery;
 import com.liferay.petra.sql.dsl.query.FromStep;
 import com.liferay.petra.sql.dsl.query.JoinStep;
 import com.liferay.petra.sql.dsl.query.OrderByStep;
@@ -19,6 +21,7 @@ import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.exception.RegionCodeException;
 import com.liferay.portal.kernel.exception.RegionNameException;
 import com.liferay.portal.kernel.lazy.referencing.LazyReferencingThreadLocal;
+import com.liferay.portal.kernel.model.AddressTable;
 import com.liferay.portal.kernel.model.Country;
 import com.liferay.portal.kernel.model.Organization;
 import com.liferay.portal.kernel.model.OrganizationTable;
@@ -45,8 +48,10 @@ import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.service.base.RegionLocalServiceBaseImpl;
 import com.liferay.util.dao.orm.CustomSQLUtil;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * @author Brian Wing Shun Chan
@@ -93,11 +98,25 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 
 	@Override
 	public void deleteCountryRegions(long countryId) {
-		for (Region region :
-				getRegions(
-					countryId, QueryUtil.ALL_POS, QueryUtil.ALL_POS, null)) {
+		List<Region> regions = getRegions(
+			countryId, QueryUtil.ALL_POS, QueryUtil.ALL_POS, null);
 
-			regionLocalService.deleteRegion(region);
+		if (regions.isEmpty()) {
+			return;
+		}
+
+		Set<Long> referencedRegionIds = _referencedRegionIdsThreadLocal.get();
+
+		_referencedRegionIdsThreadLocal.set(
+			_getReferencedRegionIds(countryId));
+
+		try {
+			for (Region region : regions) {
+				regionLocalService.deleteRegion(region);
+			}
+		}
+		finally {
+			_referencedRegionIdsThreadLocal.set(referencedRegionIds);
 		}
 	}
 
@@ -116,6 +135,14 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 		// Region
 
 		regionPersistence.remove(region);
+
+		Set<Long> referencedRegionIds = _referencedRegionIdsThreadLocal.get();
+
+		if ((referencedRegionIds != null) &&
+			!referencedRegionIds.contains(region.getRegionId())) {
+
+			return region;
+		}
 
 		// Address
 
@@ -336,6 +363,44 @@ public class RegionLocalServiceImpl extends RegionLocalServiceBaseImpl {
 				"Region code belongs to another region");
 		}
 	}
+
+	private Set<Long> _getReferencedRegionIds(long countryId) {
+		DSLQuery regionIdsDSLQuery = DSLQueryFactoryUtil.select(
+			RegionTable.INSTANCE.regionId
+		).from(
+			RegionTable.INSTANCE
+		).where(
+			RegionTable.INSTANCE.countryId.eq(countryId)
+		);
+
+		Set<Long> referencedRegionIds = new HashSet<>();
+
+		referencedRegionIds.addAll(
+			regionPersistence.<List<Long>>dslQuery(
+				DSLQueryFactoryUtil.selectDistinct(
+					AddressTable.INSTANCE.regionId
+				).from(
+					AddressTable.INSTANCE
+				).where(
+					AddressTable.INSTANCE.regionId.in(regionIdsDSLQuery)
+				)));
+		referencedRegionIds.addAll(
+			regionPersistence.<List<Long>>dslQuery(
+				DSLQueryFactoryUtil.selectDistinct(
+					OrganizationTable.INSTANCE.regionId
+				).from(
+					OrganizationTable.INSTANCE
+				).where(
+					OrganizationTable.INSTANCE.regionId.in(regionIdsDSLQuery)
+				)));
+
+		return referencedRegionIds;
+	}
+
+	private static final ThreadLocal<Set<Long>>
+		_referencedRegionIdsThreadLocal = new CentralizedThreadLocal<>(
+			RegionLocalServiceImpl.class.getName() +
+				"._referencedRegionIdsThreadLocal");
 
 	@BeanReference(type = AddressLocalService.class)
 	private AddressLocalService _addressLocalService;
