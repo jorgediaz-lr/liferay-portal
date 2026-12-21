@@ -118,7 +118,7 @@ public class CommerceMLIndexerUtil {
 		ExecutorService executorService =
 			SystemExecutorServiceUtil.getExecutorService();
 
-		List<Future<Void>> futures = TransformUtil.transform(
+		List<Future<Void>> futures = TransformUtil.transformToList(
 			commerceMLIndexers,
 			commerceMLIndexer -> executorService.submit(
 				new CompanyInheritableThreadLocalCallable<Void>(

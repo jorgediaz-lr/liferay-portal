@@ -336,7 +336,7 @@ public class CompanyCountriesUtil {
 		long companyId, Connection connection,
 		CounterLocalService counterLocalService, List<Country> countries) {
 
-		List<RegionData> regionDataList = new ArrayList<>();
+		List<RegionData> regionDatas = new ArrayList<>();
 
 		int regionLocalizationsCount = 0;
 
@@ -349,7 +349,7 @@ public class CompanyCountriesUtil {
 				for (RegionData regionData :
 						_getRegionDatas(companyId, country)) {
 
-					regionDataList.add(regionData);
+					regionDatas.add(regionData);
 
 					regionLocalizationsCount += regionData._titleMap.size();
 				}
@@ -359,7 +359,7 @@ public class CompanyCountriesUtil {
 			}
 		}
 
-		if (regionDataList.isEmpty()) {
+		if (regionDatas.isEmpty()) {
 			return;
 		}
 
@@ -382,9 +382,9 @@ public class CompanyCountriesUtil {
 						"?, ?)"))) {
 
 			long lastRegionId = counterLocalService.increment(
-				Region.class.getName(), regionDataList.size());
+				Region.class.getName(), regionDatas.size());
 
-			long regionId = lastRegionId - regionDataList.size();
+			long regionId = lastRegionId - regionDatas.size();
 
 			long lastRegionLocalizationId = counterLocalService.increment(
 				RegionLocalization.class.getName(), regionLocalizationsCount);
@@ -392,7 +392,7 @@ public class CompanyCountriesUtil {
 			long regionLocalizationId =
 				lastRegionLocalizationId - regionLocalizationsCount;
 
-			for (RegionData regionData : regionDataList) {
+			for (RegionData regionData : regionDatas) {
 				Country country = regionData._country;
 
 				regionId++;
@@ -428,14 +428,14 @@ public class CompanyCountriesUtil {
 			long companyId, Country country)
 		throws Exception {
 
-		List<RegionData> regionDataList = new ArrayList<>();
+		List<RegionData> regionDatas = new ArrayList<>();
 
 		JSONArray regionsJSONArray = getJSONArray(
 			"com/liferay/address/dependencies/regions/" + country.getA2() +
 				".json");
 
 		if (regionsJSONArray == null) {
-			return regionDataList;
+			return regionDatas;
 		}
 
 		Set<Locale> locales = LanguageUtil.getCompanyAvailableLocales(
@@ -462,13 +462,13 @@ public class CompanyCountriesUtil {
 				}
 			}
 
-			regionDataList.add(
+			regionDatas.add(
 				new RegionData(
 					country, name, regionJSONObject.getString("regionCode"),
 					titleMap));
 		}
 
-		return regionDataList;
+		return regionDatas;
 	}
 
 	private static void _updateCounter(

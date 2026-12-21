@@ -155,7 +155,7 @@ public class WorkflowMetricsIndexUtil {
 		ExecutorService executorService =
 			SystemExecutorServiceUtil.getExecutorService();
 
-		List<Future<Void>> futures = TransformUtil.transform(
+		List<Future<Void>> futures = TransformUtil.transformToList(
 			workflowMetricsIndexes,
 			workflowMetricsIndex -> executorService.submit(
 				new CompanyInheritableThreadLocalCallable<Void>(
