@@ -11,7 +11,9 @@ import com.liferay.portal.instance.lifecycle.BasePortalInstanceLifecycleListener
 import com.liferay.portal.instance.lifecycle.PortalInstanceLifecycleListener;
 import com.liferay.portal.kernel.dao.jdbc.CurrentConnection;
 import com.liferay.portal.kernel.model.Company;
+import com.liferay.portal.kernel.model.Country;
 import com.liferay.portal.kernel.service.CountryLocalService;
+import com.liferay.portal.kernel.systemevent.SystemEventHierarchyEntryThreadLocal;
 import com.liferay.portal.kernel.util.InfrastructureUtil;
 import com.liferay.portal.kernel.util.PropsValues;
 
@@ -33,7 +35,17 @@ public class PortalInstanceLifecycleListenerImpl
 			return;
 		}
 
-		_countryLocalService.deleteCompanyCountries(company.getCompanyId());
+		// The company's system events are deleted with it, so skip the ones of
+		// its countries, regions and addresses
+
+		SystemEventHierarchyEntryThreadLocal.push(Country.class);
+
+		try {
+			_countryLocalService.deleteCompanyCountries(company.getCompanyId());
+		}
+		finally {
+			SystemEventHierarchyEntryThreadLocal.pop(Country.class);
+		}
 	}
 
 	@Override
