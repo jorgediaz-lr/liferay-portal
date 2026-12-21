@@ -23,6 +23,7 @@ import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.module.framework.service.IdentifiableOSGiService;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.service.CompanyLocalService;
+import com.liferay.portal.kernel.spring.orm.LastSessionRecorderHelperUtil;
 import com.liferay.portal.kernel.transaction.Propagation;
 import com.liferay.portal.kernel.transaction.TransactionConfig;
 import com.liferay.portal.kernel.transaction.TransactionInvokerUtil;
@@ -196,6 +197,12 @@ public class PortalInstanceLifecycleListenerManagerImpl
 
 					portalInstanceLifecycleListener.portalInstanceRegistered(
 						company);
+
+					// The pending changes must be written while the thread
+					// still points to the new company, or they would be written
+					// to another database partition
+
+					LastSessionRecorderHelperUtil.syncLastSessionState(false);
 				}
 				catch (Exception exception) {
 					if (_log.isWarnEnabled()) {
