@@ -40,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * @author João Victor Alves
@@ -346,7 +347,7 @@ public class CompanyCountriesUtil {
 
 			try {
 				for (RegionData regionData :
-						_getRegionDataList(companyId, country)) {
+						_getRegionDatas(companyId, country)) {
 
 					regionDataList.add(regionData);
 
@@ -354,9 +355,7 @@ public class CompanyCountriesUtil {
 				}
 			}
 			catch (Exception exception) {
-				_log.error(
-					"Unable to get the regions of country " + country.getA2(),
-					exception);
+				_log.error(exception);
 			}
 		}
 
@@ -421,12 +420,11 @@ public class CompanyCountriesUtil {
 			regionLocalizationPreparedStatement.executeBatch();
 		}
 		catch (Exception exception) {
-			_log.error(
-				"Unable to add the regions of company " + companyId, exception);
+			_log.error(exception);
 		}
 	}
 
-	private static List<RegionData> _getRegionDataList(
+	private static List<RegionData> _getRegionDatas(
 			long companyId, Country country)
 		throws Exception {
 
@@ -440,6 +438,9 @@ public class CompanyCountriesUtil {
 			return regionDataList;
 		}
 
+		Set<Locale> locales = LanguageUtil.getCompanyAvailableLocales(
+			companyId);
+
 		for (int i = 0; i < regionsJSONArray.length(); i++) {
 			JSONObject regionJSONObject = regionsJSONArray.getJSONObject(i);
 
@@ -451,9 +452,7 @@ public class CompanyCountriesUtil {
 				"localizations");
 
 			if (localizationsJSONObject == null) {
-				for (Locale locale :
-						LanguageUtil.getCompanyAvailableLocales(companyId)) {
-
+				for (Locale locale : locales) {
 					titleMap.put(LanguageUtil.getLanguageId(locale), name);
 				}
 			}

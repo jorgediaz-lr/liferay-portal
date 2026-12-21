@@ -6,6 +6,7 @@
 package com.liferay.commerce.machine.learning.internal.search.index;
 
 import com.liferay.commerce.machine.learning.internal.search.constants.IndexNamePatterns;
+import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.portal.kernel.concurrent.SystemExecutorServiceUtil;
 import com.liferay.portal.kernel.exception.SystemException;
 import com.liferay.portal.kernel.json.JSONException;
@@ -23,7 +24,6 @@ import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexRequest;
 import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexResponse;
 import com.liferay.portal.search.index.IndexNameBuilder;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -118,18 +118,15 @@ public class CommerceMLIndexerUtil {
 		ExecutorService executorService =
 			SystemExecutorServiceUtil.getExecutorService();
 
-		List<Future<Void>> futures = new ArrayList<>();
+		List<Future<Void>> futures = TransformUtil.transform(
+			commerceMLIndexers,
+			commerceMLIndexer -> executorService.submit(
+				new CompanyInheritableThreadLocalCallable<Void>(
+					() -> {
+						consumer.accept(commerceMLIndexer);
 
-		for (CommerceMLIndexer commerceMLIndexer : commerceMLIndexers) {
-			futures.add(
-				executorService.submit(
-					new CompanyInheritableThreadLocalCallable<Void>(
-						() -> {
-							consumer.accept(commerceMLIndexer);
-
-							return null;
-						})));
-		}
+						return null;
+					})));
 
 		Throwable firstThrowable = null;
 

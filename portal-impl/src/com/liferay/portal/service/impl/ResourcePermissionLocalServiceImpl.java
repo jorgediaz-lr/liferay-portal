@@ -1400,7 +1400,7 @@ public class ResourcePermissionLocalServiceImpl
 			_getResourcePermissionsPrefetch(companyId);
 
 		if ((resourcePermissionsPrefetch != null) &&
-			!resourcePermissionsPrefetch.contains(name, scope, roleId)) {
+			!resourcePermissionsPrefetch._hasResourcePermission(name, scope, roleId)) {
 
 			return;
 		}
@@ -1909,8 +1909,9 @@ public class ResourcePermissionLocalServiceImpl
 	}
 
 	/**
-	 * All the resource permissions of a company, loaded once. The permissions
-	 * added or changed while it is in use are kept in it too.
+	 * This class holds all the resource permissions of a company, which are
+	 * loaded once. The permissions added or changed while it is in use are kept
+	 * in it too.
 	 */
 	protected static class ResourcePermissionsPrefetch {
 
@@ -1920,24 +1921,31 @@ public class ResourcePermissionLocalServiceImpl
 			_companyId = companyId;
 
 			for (ResourcePermission resourcePermission : resourcePermissions) {
-				put(resourcePermission);
+				_put(resourcePermission);
 			}
 		}
 
-		protected boolean contains(String name, int scope, long roleId) {
-			return _roleKeys.contains(_getKey(name, scope, roleId));
+		private String _getKey(String name, int scope, Object value) {
+			return StringBundler.concat(
+				name, StringPool.POUND, scope, StringPool.POUND, value);
 		}
 
-		protected Map<Long, ResourcePermission> getResourcePermissionsMap(
+		private Map<Long, ResourcePermission> _getResourcePermissionsMap(
 			String name, int scope, String primKey) {
 
 			return _resourcePermissionsMaps.computeIfAbsent(
 				_getKey(name, scope, primKey), key -> new HashMap<>());
 		}
 
-		protected void put(ResourcePermission resourcePermission) {
+		private boolean _hasResourcePermission(
+			String name, int scope, long roleId) {
+
+			return _roleKeys.contains(_getKey(name, scope, roleId));
+		}
+
+		private void _put(ResourcePermission resourcePermission) {
 			Map<Long, ResourcePermission> resourcePermissionsMap =
-				getResourcePermissionsMap(
+				_getResourcePermissionsMap(
 					resourcePermission.getName(), resourcePermission.getScope(),
 					resourcePermission.getPrimKey());
 
@@ -1948,11 +1956,6 @@ public class ResourcePermissionLocalServiceImpl
 				_getKey(
 					resourcePermission.getName(), resourcePermission.getScope(),
 					resourcePermission.getRoleId()));
-		}
-
-		private String _getKey(String name, int scope, Object value) {
-			return StringBundler.concat(
-				name, StringPool.POUND, scope, StringPool.POUND, value);
 		}
 
 		private final long _companyId;
@@ -2404,7 +2407,7 @@ public class ResourcePermissionLocalServiceImpl
 
 		if (resourcePermissionsPrefetch != null) {
 			resourcePermissionsMap =
-				resourcePermissionsPrefetch.getResourcePermissionsMap(
+				resourcePermissionsPrefetch._getResourcePermissionsMap(
 					name, ResourceConstants.SCOPE_INDIVIDUAL, name);
 		}
 		else {
@@ -2593,7 +2596,7 @@ public class ResourcePermissionLocalServiceImpl
 			(resourcePermissionsPrefetch != null)) {
 
 			resourcePermissionsMap =
-				resourcePermissionsPrefetch.getResourcePermissionsMap(
+				resourcePermissionsPrefetch._getResourcePermissionsMap(
 					name, scope, primKey);
 		}
 
@@ -2687,7 +2690,7 @@ public class ResourcePermissionLocalServiceImpl
 				resourcePermission);
 
 			if (resourcePermissionsPrefetch != null) {
-				resourcePermissionsPrefetch.put(resourcePermission);
+				resourcePermissionsPrefetch._put(resourcePermission);
 			}
 
 			if (ArrayUtil.contains(actionIds, ActionKeys.MANAGE_SUBGROUPS)) {

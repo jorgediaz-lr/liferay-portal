@@ -5,6 +5,7 @@
 
 package com.liferay.portal.workflow.metrics.internal.search.index;
 
+import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.string.CharPool;
 import com.liferay.portal.kernel.concurrent.SystemExecutorServiceUtil;
 import com.liferay.portal.kernel.exception.SystemException;
@@ -23,7 +24,6 @@ import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexRequest;
 import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexResponse;
 import com.liferay.portal.search.index.IndexNameBuilder;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -155,20 +155,15 @@ public class WorkflowMetricsIndexUtil {
 		ExecutorService executorService =
 			SystemExecutorServiceUtil.getExecutorService();
 
-		List<Future<Void>> futures = new ArrayList<>();
+		List<Future<Void>> futures = TransformUtil.transform(
+			workflowMetricsIndexes,
+			workflowMetricsIndex -> executorService.submit(
+				new CompanyInheritableThreadLocalCallable<Void>(
+					() -> {
+						consumer.accept(workflowMetricsIndex);
 
-		for (WorkflowMetricsIndex workflowMetricsIndex :
-				workflowMetricsIndexes) {
-
-			futures.add(
-				executorService.submit(
-					new CompanyInheritableThreadLocalCallable<Void>(
-						() -> {
-							consumer.accept(workflowMetricsIndex);
-
-							return null;
-						})));
-		}
+						return null;
+					})));
 
 		Throwable firstThrowable = null;
 
