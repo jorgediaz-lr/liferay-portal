@@ -22,6 +22,8 @@ import com.liferay.portal.kernel.change.tracking.CTAware;
 import com.liferay.portal.kernel.cluster.Clusterable;
 import com.liferay.portal.kernel.configuration.Configuration;
 import com.liferay.portal.kernel.configuration.ConfigurationFactoryUtil;
+import com.liferay.portal.kernel.dao.orm.DynamicQuery;
+import com.liferay.portal.kernel.dao.orm.RestrictionsFactoryUtil;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.exception.PortletIdException;
 import com.liferay.portal.kernel.exception.SystemException;
@@ -42,6 +44,7 @@ import com.liferay.portal.kernel.model.PortletURLListener;
 import com.liferay.portal.kernel.model.PortletWrapper;
 import com.liferay.portal.kernel.model.PublicRenderParameter;
 import com.liferay.portal.kernel.model.ResourceConstants;
+import com.liferay.portal.kernel.model.ResourcePermission;
 import com.liferay.portal.kernel.model.Role;
 import com.liferay.portal.kernel.model.portlet.PortletDependencyFactoryUtil;
 import com.liferay.portal.kernel.model.role.RoleConstants;
@@ -222,10 +225,35 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 
 		List<Portlet> portlets = getPortlets(companyId);
 
-		for (Portlet portlet : portlets) {
-			_updatePortletCategory(portletCategory, portlet);
+		if (portletPersistence.countByCompanyId(companyId) > 0) {
 
-			checkPortlet(portlet);
+			_checkPortlets(portletCategory, portlets);
+
+			return;
+		}
+
+		DynamicQuery dynamicQuery =
+			_resourcePermissionLocalService.dynamicQuery();
+
+		dynamicQuery.add(RestrictionsFactoryUtil.eq("companyId", companyId));
+
+		List<ResourcePermission> resourcePermissions =
+			_resourcePermissionLocalService.dynamicQuery(dynamicQuery);
+
+		_newCompanyId.set(companyId);
+
+		ResourcePermissionLocalServiceImpl.setResourcePermissionsPrefetch(
+			new ResourcePermissionLocalServiceImpl.ResourcePermissionsPrefetch(
+				companyId, resourcePermissions));
+
+		try {
+			_checkPortlets(portletCategory, portlets);
+		}
+		finally {
+			_newCompanyId.remove();
+
+			ResourcePermissionLocalServiceImpl.setResourcePermissionsPrefetch(
+				null);
 		}
 	}
 
@@ -1202,7 +1230,7 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 
 		portletId = PortalUtil.getJsSafePortletId(portletId);
 
-		Portlet portlet = portletPersistence.fetchByC_P(companyId, portletId);
+		Portlet portlet = _fetchPortlet(companyId, portletId);
 
 		if (portlet == null) {
 			long id = counterLocalService.increment();
@@ -1317,7 +1345,7 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 
 		String[] roleNames = portlet.getRolesArray();
 
-		Portlet existingPortlet = portletPersistence.fetchByC_P(
+		Portlet existingPortlet = _fetchPortlet(
 			portlet.getCompanyId(), portlet.getPortletId());
 
 		if (existingPortlet != null) {
@@ -2908,9 +2936,34 @@ public class PortletLocalServiceImpl extends PortletLocalServiceBaseImpl {
 	private static final PortletFriendlyURLMapperMatch _NULL_HOLDER =
 		new PortletFriendlyURLMapperMatch(null, null, -1);
 
+	private void _checkPortlets(
+			PortletCategory portletCategory, List<Portlet> portlets)
+		throws PortalException {
+
+		for (Portlet portlet : portlets) {
+			_updatePortletCategory(portletCategory, portlet);
+
+			checkPortlet(portlet);
+		}
+	}
+
+	private Portlet _fetchPortlet(long companyId, String portletId) {
+		Long newCompanyId = _newCompanyId.get();
+
+		// The company had no portlets when the process started and each portlet
+		// is added once, so there is nothing to find
+
+		if ((newCompanyId != null) && (newCompanyId == companyId)) {
+			return null;
+		}
+
+		return portletPersistence.fetchByC_P(companyId, portletId);
+	}
+
 	private static final Log _log = LogFactoryUtil.getLog(
 		PortletLocalServiceImpl.class);
 
+	private static final ThreadLocal<Long> _newCompanyId = new ThreadLocal<>();
 	private static final Map<String, PortletApp> _portletApps =
 		new ConcurrentHashMap<>();
 	private static volatile Map<String, String> _portletIdsByStrutsPath;
