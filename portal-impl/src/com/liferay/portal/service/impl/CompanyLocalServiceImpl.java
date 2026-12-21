@@ -49,6 +49,7 @@ import com.liferay.portal.kernel.instance.lifecycle.PortalInstanceLifecycleManag
 import com.liferay.portal.kernel.language.LanguageUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.mass.delete.MassDeleteCacheThreadLocal;
 import com.liferay.portal.kernel.messaging.async.Async;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.CompanyConstants;
@@ -533,7 +534,14 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 
 			TransactionCallbackUtil.registerCommitCallback(
 				() -> {
-					registerCompany(finalCompany);
+					if (newCompany &&
+						Boolean.getBoolean("company.creation.improvement.1")) {
+
+						_registerNewCompany(finalCompany);
+					}
+					else {
+						registerCompany(finalCompany);
+					}
 
 					if (newCompany) {
 						PortalInstances.initCompany(finalCompany, true);
@@ -2696,6 +2704,46 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 	}
 
 	private static final String _DEFAULT_VIRTUAL_HOST = "localhost";
+
+	/**
+	 * Mass delete mode keeps the indexing in the current thread, which can see
+	 * the uncommitted data. The inner batch mode indexes the pending documents
+	 * when it is closed, before the transaction is committed. The outer one is
+	 * still open at that point, so those documents are sent in groups. Mass
+	 * delete mode also changes how some services delete, so it is only opened
+	 * for a new company, never when the listeners run for an existing company
+	 * at startup.
+	 */
+	private void _registerNewCompany(Company company) throws Exception {
+		try {
+			TransactionInvokerUtil.invoke(
+				_transactionConfig,
+				() -> {
+					try (SafeCloseable safeCloseable1 =
+							MassDeleteCacheThreadLocal.openMassDeleteMode();
+						SafeCloseable safeCloseable2 =
+							SearchContext.openBatchMode(false);
+						SafeCloseable safeCloseable3 =
+							SearchContext.openBatchMode()) {
+
+						registerCompany(company);
+					}
+					catch (Exception exception) {
+						_log.error(
+							"Unable to index portal instance " + company,
+							exception);
+					}
+
+					return null;
+				});
+		}
+		catch (Exception exception) {
+			throw exception;
+		}
+		catch (Throwable throwable) {
+			throw new Exception(throwable);
+		}
+	}
 
 	/**
 	 * Only for the tests. The file contains the numbers of the improvements to
