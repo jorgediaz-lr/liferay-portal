@@ -60,6 +60,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 
 import java.util.ArrayList;
@@ -1703,12 +1704,50 @@ public class DBPartitionUtil {
 				return super.prepareStatement(sql, columnNames);
 			}
 
+			@Override
+			public void rollback() throws SQLException {
+
+				// PostgreSQL undoes the SET commands of a transaction that is
+				// rolled back
+
+				_partitionName = null;
+
+				super.rollback();
+			}
+
+			@Override
+			public void rollback(Savepoint savepoint) throws SQLException {
+				_partitionName = null;
+
+				super.rollback(savepoint);
+			}
+
+			@Override
+			public void setCatalog(String catalog) throws SQLException {
+				_partitionName = null;
+
+				super.setCatalog(catalog);
+			}
+
+			@Override
+			public void setSchema(String schema) throws SQLException {
+				_partitionName = null;
+
+				super.setSchema(schema);
+			}
+
 			private void _setPartition() throws SQLException {
 				long companyId = CompanyThreadLocal.getCompanyId();
 
 				String partitionName = getPartitionName(companyId);
 
+				if (partitionName.equals(_partitionName)) {
+					return;
+				}
+
 				_dbPartitionDB.setPartition(connection, partitionName);
+
+				_partitionName = partitionName;
 
 				if (_log.isDebugEnabled()) {
 					_log.debug(
@@ -1717,6 +1756,8 @@ public class DBPartitionUtil {
 							" and company ", companyId));
 				}
 			}
+
+			private String _partitionName;
 
 		};
 	}

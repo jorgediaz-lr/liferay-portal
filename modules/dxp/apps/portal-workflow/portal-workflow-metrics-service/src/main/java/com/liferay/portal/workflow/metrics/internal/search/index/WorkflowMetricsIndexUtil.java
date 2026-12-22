@@ -5,12 +5,16 @@
 
 package com.liferay.portal.workflow.metrics.internal.search.index;
 
+import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.string.CharPool;
+import com.liferay.portal.kernel.concurrent.SystemExecutorServiceUtil;
+import com.liferay.portal.kernel.exception.SystemException;
 import com.liferay.portal.kernel.json.JSONException;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.security.auth.CompanyInheritableThreadLocalCallable;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.search.capabilities.SearchCapabilities;
 import com.liferay.portal.search.engine.adapter.SearchEngineAdapter;
@@ -19,6 +23,12 @@ import com.liferay.portal.search.engine.adapter.index.DeleteIndexRequest;
 import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexRequest;
 import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexResponse;
 import com.liferay.portal.search.index.IndexNameBuilder;
+
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /**
  * @author Shuyang Zhou
@@ -64,6 +74,18 @@ public class WorkflowMetricsIndexUtil {
 		long companyId, IndexNameBuilder indexNameBuilder,
 		SearchCapabilities searchCapabilities,
 		SearchEngineAdapter searchEngineAdapter) {
+
+		// A thread of the pool must not wait for other threads of the pool
+
+		if (!SystemExecutorServiceUtil.isOnSystemExecutorServiceThread()) {
+			_createIndexesInParallel(
+				WorkflowMetricsIndex.values(),
+				workflowMetricsIndex -> createIndex(
+					companyId, indexNameBuilder, searchCapabilities,
+					searchEngineAdapter, workflowMetricsIndex));
+
+			return;
+		}
 
 		for (WorkflowMetricsIndex workflowMetricsIndex :
 				WorkflowMetricsIndex.values()) {
@@ -124,6 +146,60 @@ public class WorkflowMetricsIndexUtil {
 		return WorkflowMetricsIndex.valueOf(
 			StringUtil.replace(
 				indexEntityName, CharPool.DASH, CharPool.UNDERLINE));
+	}
+
+	private static void _createIndexesInParallel(
+		WorkflowMetricsIndex[] workflowMetricsIndexes,
+		Consumer<WorkflowMetricsIndex> consumer) {
+
+		ExecutorService executorService =
+			SystemExecutorServiceUtil.getExecutorService();
+
+		List<Future<Void>> futures = TransformUtil.transformToList(
+			workflowMetricsIndexes,
+			workflowMetricsIndex -> executorService.submit(
+				new CompanyInheritableThreadLocalCallable<Void>(
+					() -> {
+						consumer.accept(workflowMetricsIndex);
+
+						return null;
+					})));
+
+		Throwable firstThrowable = null;
+
+		for (Future<Void> future : futures) {
+			try {
+				future.get();
+			}
+			catch (ExecutionException executionException) {
+				if (firstThrowable == null) {
+					firstThrowable = executionException.getCause();
+				}
+			}
+			catch (InterruptedException interruptedException) {
+				Thread currentThread = Thread.currentThread();
+
+				currentThread.interrupt();
+
+				if (firstThrowable == null) {
+					firstThrowable = interruptedException;
+				}
+			}
+		}
+
+		// Throw what the sequential loop would have thrown
+
+		if (firstThrowable instanceof Error) {
+			throw (Error)firstThrowable;
+		}
+
+		if (firstThrowable instanceof RuntimeException) {
+			throw (RuntimeException)firstThrowable;
+		}
+
+		if (firstThrowable != null) {
+			throw new SystemException(firstThrowable);
+		}
 	}
 
 	private static boolean _hasIndex(

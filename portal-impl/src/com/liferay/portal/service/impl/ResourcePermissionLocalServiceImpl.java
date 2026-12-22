@@ -15,6 +15,7 @@ import com.liferay.petra.sql.dsl.DSLFunctionFactoryUtil;
 import com.liferay.petra.sql.dsl.DSLQueryFactoryUtil;
 import com.liferay.petra.sql.dsl.query.DSLQuery;
 import com.liferay.petra.string.StringBundler;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.events.StartupHelperUtil;
 import com.liferay.portal.kernel.bean.BeanReference;
 import com.liferay.portal.kernel.dao.orm.FinderCacheUtil;
@@ -1395,6 +1396,16 @@ public class ResourcePermissionLocalServiceImpl
 			String actionId)
 		throws PortalException {
 
+		ResourcePermissionsPrefetch resourcePermissionsPrefetch =
+			_getResourcePermissionsPrefetch(companyId);
+
+		if ((resourcePermissionsPrefetch != null) &&
+			!resourcePermissionsPrefetch._hasResourcePermission(
+				name, scope, roleId)) {
+
+			return;
+		}
+
 		List<ResourcePermission> resourcePermissions =
 			resourcePermissionPersistence.findByC_N_S_R(
 				companyId, name, scope, roleId);
@@ -1651,6 +1662,17 @@ public class ResourcePermissionLocalServiceImpl
 		}
 	}
 
+	protected static void setResourcePermissionsPrefetch(
+		ResourcePermissionsPrefetch resourcePermissionsPrefetch) {
+
+		if (resourcePermissionsPrefetch == null) {
+			_resourcePermissionsPrefetch.remove();
+		}
+		else {
+			_resourcePermissionsPrefetch.set(resourcePermissionsPrefetch);
+		}
+	}
+
 	protected void addGroupPermissions(
 			long groupId, Resource resource, String[] actionIds)
 		throws PortalException {
@@ -1885,6 +1907,63 @@ public class ResourcePermissionLocalServiceImpl
 						name);
 			}
 		}
+	}
+
+	/**
+	 * This class holds all the resource permissions of a company, which are
+	 * loaded once. The permissions added or changed while it is in use are kept
+	 * in it too.
+	 */
+	protected static class ResourcePermissionsPrefetch {
+
+		protected ResourcePermissionsPrefetch(
+			long companyId, List<ResourcePermission> resourcePermissions) {
+
+			_companyId = companyId;
+
+			for (ResourcePermission resourcePermission : resourcePermissions) {
+				_put(resourcePermission);
+			}
+		}
+
+		private String _getKey(String name, int scope, Object value) {
+			return StringBundler.concat(
+				name, StringPool.POUND, scope, StringPool.POUND, value);
+		}
+
+		private Map<Long, ResourcePermission> _getResourcePermissionsMap(
+			String name, int scope, String primKey) {
+
+			return _resourcePermissionsMaps.computeIfAbsent(
+				_getKey(name, scope, primKey), key -> new HashMap<>());
+		}
+
+		private boolean _hasResourcePermission(
+			String name, int scope, long roleId) {
+
+			return _roleKeys.contains(_getKey(name, scope, roleId));
+		}
+
+		private void _put(ResourcePermission resourcePermission) {
+			Map<Long, ResourcePermission> resourcePermissionsMap =
+				_getResourcePermissionsMap(
+					resourcePermission.getName(), resourcePermission.getScope(),
+					resourcePermission.getPrimKey());
+
+			resourcePermissionsMap.put(
+				resourcePermission.getRoleId(), resourcePermission);
+
+			_roleKeys.add(
+				_getKey(
+					resourcePermission.getName(), resourcePermission.getScope(),
+					resourcePermission.getRoleId()));
+		}
+
+		private final long _companyId;
+		private final Map<String, Map<Long, ResourcePermission>>
+			_resourcePermissionsMaps = new HashMap<>();
+		private final Set<String> _roleKeys = new HashSet<>();
+
 	}
 
 	private void _addResourcePermissions(
@@ -2137,6 +2216,21 @@ public class ResourcePermissionLocalServiceImpl
 		return resourcePermissionsMap;
 	}
 
+	private ResourcePermissionsPrefetch _getResourcePermissionsPrefetch(
+		long companyId) {
+
+		ResourcePermissionsPrefetch resourcePermissionsPrefetch =
+			_resourcePermissionsPrefetch.get();
+
+		if ((resourcePermissionsPrefetch == null) ||
+			(resourcePermissionsPrefetch._companyId != companyId)) {
+
+			return null;
+		}
+
+		return resourcePermissionsPrefetch;
+	}
+
 	private List<Role> _getRoles(
 		long companyId, String name, int scope, long bitwiseValue,
 		String primKey) {
@@ -2307,9 +2401,20 @@ public class ResourcePermissionLocalServiceImpl
 			List<String> ownerActionIds, List<String> groupActionIds)
 		throws PortalException {
 
-		Map<Long, ResourcePermission> resourcePermissionsMap =
-			_getResourcePermissionsMap(
+		Map<Long, ResourcePermission> resourcePermissionsMap = null;
+
+		ResourcePermissionsPrefetch resourcePermissionsPrefetch =
+			_getResourcePermissionsPrefetch(companyId);
+
+		if (resourcePermissionsPrefetch != null) {
+			resourcePermissionsMap =
+				resourcePermissionsPrefetch._getResourcePermissionsMap(
+					name, ResourceConstants.SCOPE_INDIVIDUAL, name);
+		}
+		else {
+			resourcePermissionsMap = _getResourcePermissionsMap(
 				_getResourcePermissions(companyId, name));
+		}
 
 		boolean flushResourcePermissionEnabled =
 			PermissionThreadLocal.isFlushResourcePermissionEnabled(name, name);
@@ -2485,6 +2590,17 @@ public class ResourcePermissionLocalServiceImpl
 
 		ResourcePermission resourcePermission = null;
 
+		ResourcePermissionsPrefetch resourcePermissionsPrefetch =
+			_getResourcePermissionsPrefetch(companyId);
+
+		if (fetch && (resourcePermissionsMap == null) &&
+			(resourcePermissionsPrefetch != null)) {
+
+			resourcePermissionsMap =
+				resourcePermissionsPrefetch._getResourcePermissionsMap(
+					name, scope, primKey);
+		}
+
 		if (resourcePermissionsMap != null) {
 			resourcePermission = resourcePermissionsMap.get(roleId);
 		}
@@ -2574,6 +2690,10 @@ public class ResourcePermissionLocalServiceImpl
 			resourcePermission = resourcePermissionPersistence.update(
 				resourcePermission);
 
+			if (resourcePermissionsPrefetch != null) {
+				resourcePermissionsPrefetch._put(resourcePermission);
+			}
+
 			if (ArrayUtil.contains(actionIds, ActionKeys.MANAGE_SUBGROUPS)) {
 				PermissionCacheUtil.clearPrimaryKeyRoleCache();
 			}
@@ -2594,6 +2714,8 @@ public class ResourcePermissionLocalServiceImpl
 		_permissionUpdateHandlers = ServiceTrackerMapFactory.openSingleValueMap(
 			SystemBundleUtil.getBundleContext(), PermissionUpdateHandler.class,
 			"model.class.name");
+	private static final ThreadLocal<ResourcePermissionsPrefetch>
+		_resourcePermissionsPrefetch = new ThreadLocal<>();
 
 	private FinderPath _finderPathWithoutPaginationFindByC_N_S_P;
 

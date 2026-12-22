@@ -6,11 +6,15 @@
 package com.liferay.commerce.machine.learning.internal.search.index;
 
 import com.liferay.commerce.machine.learning.internal.search.constants.IndexNamePatterns;
+import com.liferay.petra.function.transform.TransformUtil;
+import com.liferay.portal.kernel.concurrent.SystemExecutorServiceUtil;
+import com.liferay.portal.kernel.exception.SystemException;
 import com.liferay.portal.kernel.json.JSONException;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.security.auth.CompanyInheritableThreadLocalCallable;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.search.capabilities.SearchCapabilities;
 import com.liferay.portal.search.engine.adapter.SearchEngineAdapter;
@@ -19,6 +23,12 @@ import com.liferay.portal.search.engine.adapter.index.DeleteIndexRequest;
 import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexRequest;
 import com.liferay.portal.search.engine.adapter.index.IndicesExistsIndexResponse;
 import com.liferay.portal.search.index.IndexNameBuilder;
+
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /**
  * @author Shuyang Zhou
@@ -31,6 +41,18 @@ public class CommerceMLIndexerUtil {
 		SearchEngineAdapter searchEngineAdapter) {
 
 		if (!searchCapabilities.isCommerceSupported()) {
+			return;
+		}
+
+		// A thread of the pool must not wait for other threads of the pool
+
+		if (!SystemExecutorServiceUtil.isOnSystemExecutorServiceThread()) {
+			_createIndexesInParallel(
+				CommerceMLIndexer.values(),
+				commerceMLIndexer -> _createIndex(
+					commerceMLIndexer, companyId, indexNameBuilder,
+					searchEngineAdapter));
+
 			return;
 		}
 
@@ -86,6 +108,60 @@ public class CommerceMLIndexerUtil {
 		if (_log.isDebugEnabled()) {
 			_log.debug(
 				String.format("Index %s was created successfully", indexName));
+		}
+	}
+
+	private static void _createIndexesInParallel(
+		CommerceMLIndexer[] commerceMLIndexers,
+		Consumer<CommerceMLIndexer> consumer) {
+
+		ExecutorService executorService =
+			SystemExecutorServiceUtil.getExecutorService();
+
+		List<Future<Void>> futures = TransformUtil.transformToList(
+			commerceMLIndexers,
+			commerceMLIndexer -> executorService.submit(
+				new CompanyInheritableThreadLocalCallable<Void>(
+					() -> {
+						consumer.accept(commerceMLIndexer);
+
+						return null;
+					})));
+
+		Throwable firstThrowable = null;
+
+		for (Future<Void> future : futures) {
+			try {
+				future.get();
+			}
+			catch (ExecutionException executionException) {
+				if (firstThrowable == null) {
+					firstThrowable = executionException.getCause();
+				}
+			}
+			catch (InterruptedException interruptedException) {
+				Thread currentThread = Thread.currentThread();
+
+				currentThread.interrupt();
+
+				if (firstThrowable == null) {
+					firstThrowable = interruptedException;
+				}
+			}
+		}
+
+		// Throw what the sequential loop would have thrown
+
+		if (firstThrowable instanceof Error) {
+			throw (Error)firstThrowable;
+		}
+
+		if (firstThrowable instanceof RuntimeException) {
+			throw (RuntimeException)firstThrowable;
+		}
+
+		if (firstThrowable != null) {
+			throw new SystemException(firstThrowable);
 		}
 	}
 
